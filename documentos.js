@@ -1,0 +1,127 @@
+
+/* Documentos y reportes ASOCULSOR. No envía datos personales a servicios QR. */
+const reportDefs=[
+ {title:'Ingresos por período',table:'reporte_ingresos',role:'admin caja',date:'fecha',fields:['fecha','cliente','metodo','importe'],money:['importe']},
+ {title:'Estado de cuentas de socios',table:'estado_cuotas',role:'admin caja secretaria',date:'vencimiento',fields:['concepto','vencimiento','importe','pagado','estado'],money:['importe','pagado']},
+ {title:'Ventas por producto',table:'reporte_ventas_producto',role:'admin caja',date:'fecha',fields:['fecha','sku','nombre','cantidad','precio','total'],money:['precio','total']},
+ {title:'Matrículas por curso',table:'reporte_cursos',role:'admin academico',date:'inicio',fields:['codigo','nombre','inicio','inscritos','importe_matriculas'],money:['importe_matriculas']},
+ {title:'Arqueo de caja',table:'reporte_arqueo',role:'admin caja',date:'fecha',fields:['fecha','saldo_inicial','cobros_efectivo','movimientos_netos','saldo_esperado','saldo_contado'],money:['saldo_inicial','cobros_efectivo','movimientos_netos','saldo_esperado','saldo_contado']}
+];
+const certModule=modules.find(m=>m[1]==='certificados');certModule[0]='Certificados PDF';certModule[3]='';
+for(const r of reportDefs)if(!modules.some(m=>m[1]===r.table))modules.push([r.title,r.table,r.role,'']);
+groups.unshift(['REPORTES Y DOCUMENTOS','▤',reportDefs.map(r=>r.table)]);
+const estadoGroup=groups.find(g=>g[0]==='SOCIOS Y MEMBRESÍAS');if(estadoGroup)estadoGroup[2]=estadoGroup[2].filter(t=>t!=='estado_cuotas');
+const reportLabel={
+ codigo:'Código',nombre:'Nombre',inicio:'Inicio',inscritos:'Inscritos',importe_matriculas:'Matrículas (USD)',saldo_inicial:'Saldo inicial',saldo_contado:'Saldo contado',saldo_esperado:'Saldo esperado',cobros_efectivo:'Cobros efectivo',movimientos_netos:'Movimientos netos',metodo:'Forma de pago',alumno_snapshot:'Estudiante',curso_snapshot:'Curso',asistencia_pct:'Asistencia (%)',promedio:'Promedio',emitido:'Fecha de emisión',hash:'Hash SHA-256'
+};
+Object.assign(labels,reportLabel);
+const documentActions=element('div','document-actions');
+const pdfButton=element('button','secondary','↓ Descargar PDF');pdfButton.type='button';
+const certButton=element('button','primary','+ Emitir certificado');certButton.type='button';
+const fromLabel=element('label','','Desde'),toLabel=element('label','','Hasta'),fromInput=element('input'),toInput=element('input');fromInput.type=toInput.type='date';fromLabel.append(fromInput);toLabel.append(toInput);
+const filterButton=element('button','secondary','Aplicar fechas');filterButton.type='button';
+const resetFilter=element('button','text-button','Limpiar');resetFilter.type='button';
+documentActions.append(fromLabel,toLabel,filterButton,resetFilter,pdfButton,certButton);
+$('actions').after(documentActions);
+const currency=v=>new Intl.NumberFormat('es-EC',{style:'currency',currency:'USD'}).format(Number(v||0));
+const reportFor=()=>reportDefs.find(r=>current&&r.table===current[1]);
+function visibleRows(){const q=$('search').value.trim().toLowerCase();return records.filter(r=>JSON.stringify(r).toLowerCase().includes(q));}
+const originalOpen=open;
+open=async function(m){fromInput.value=toInput.value='';await originalOpen(m);};
+const originalLoad=load;
+load=async function(seq=generation){
+ const r=reportFor();if(!r)return originalLoad(seq);
+ let query='select=*&limit=1000&order='+r.date+'.desc';
+ if(fromInput.value)query+='&'+r.date+'=gte.'+fromInput.value;
+ if(toInput.value)query+='&'+r.date+'=lte.'+toInput.value;
+ const rows=await rest(r.table,query);if(seq!==generation)return;
+ records=rows;
+ if(r.table==='estado_cuotas'){
+   try{const names=await rest('socios','select=id,nombres&limit=1000');if(seq!==generation)return;const byId=new Map(names.map(s=>[s.id,s.nombres]));records=rows.map(s=>({...s,socio:byId.get(s.socio_id)||s.socio_id,saldo_pendiente:Number(s.importe)-Number(s.pagado)}));}
+   catch{records=rows.map(s=>({...s,socio:s.socio_id,saldo_pendiente:Number(s.importe)-Number(s.pagado)}));}
+ }
+ render();
+};
+function reportFields(r){return r.table==='estado_cuotas'?['socio',...r.fields,'saldo_pendiente']:r.fields;}
+function reportMoney(r){return r.table==='estado_cuotas'?[...r.money,'saldo_pendiente']:r.money;}
+function docTable(fields,rows,format,actions){
+ const h=element('tr');for(const f of fields){const th=element('th','',label(f));th.scope='col';h.append(th)}if(actions){const th=element('th','','Documento');th.scope='col';h.append(th)}
+ $('thead').replaceChildren(h);$('tbody').replaceChildren();
+ for(const row of rows){const tr=element('tr');for(const f of fields)tr.append(element('td','',format(f,row[f],row)));if(actions){const td=element('td');actions(td,row);tr.append(td)}$('tbody').append(tr);}
+ $('empty').hidden=rows.length>0;
+}
+const originalRender=render;
+render=function(){
+ if(!current)return;
+ const r=reportFor(),isCert=current[1]==='certificados';documentActions.hidden=!(r||isCert);
+ for(const node of [fromLabel,toLabel,filterButton,resetFilter])node.hidden=!r;
+ pdfButton.hidden=!r;certButton.hidden=!isCert;
+ if(r){
+  const rows=visibleRows(),fields=reportFields(r),money=reportMoney(r);
+  docTable(fields,rows,(f,v)=>v==null?'—':money.includes(f)?currency(v):String(v));
+  $('metrics').replaceChildren();metric($('metrics'),'Registros del reporte',rows.length,'Hasta 1.000 filas');
+  const sumField=({reporte_ingresos:'importe',reporte_ventas_producto:'total',reporte_cursos:'importe_matriculas',estado_cuotas:'saldo_pendiente'})[r.table];
+  if(sumField)metric($('metrics'),r.table==='estado_cuotas'?'Saldo pendiente':r.table==='reporte_cursos'?'Valor de matrículas':'Total del reporte',currency(rows.reduce((sum,v)=>sum+Number(v[sumField]||0),0)),'Según filtros actuales');
+  if(r.table==='reporte_arqueo')metric($('metrics'),'Cajas cerradas',rows.filter(v=>v.cierre).length,'Cierres registrados');
+  $('new-record').hidden=true;return;
+ }
+ if(isCert){
+  const rows=visibleRows();docTable(['alumno_snapshot','curso_snapshot','tipo','asistencia_pct','promedio','emitido'],rows,(f,v,row)=>v==null?'—':f==='emitido'?new Date(v).toLocaleDateString('es-EC'):String(v),(td,row)=>{
+   const valid=/^[a-f0-9]{64}$/.test(row.hash||'')&&row.alumno_snapshot&&row.curso_snapshot;
+   if(!valid){td.append(element('span','muted','Ejemplo sin validez'));return;}
+   const b=element('button','primary','↓ PDF + QR');b.onclick=()=>certificatePDF(row).catch(e=>notify(e.message,'error'));td.append(b);
+  });
+  $('metrics').replaceChildren();metric($('metrics'),'Certificados registrados',rows.length,'Incluye ejemplos identificados');metric($('metrics'),'Con hash de validación',rows.filter(v=>/^[a-f0-9]{64}$/.test(v.hash||'')&&v.alumno_snapshot).length,'Descargables');$('new-record').hidden=true;return;
+ }
+ originalRender();
+};
+filterButton.onclick=()=>{if(fromInput.value&&toInput.value&&fromInput.value>toInput.value)return notify('La fecha inicial debe ser anterior a la final.','error');load().catch(e=>notify(e.message,'error'));};
+resetFilter.onclick=()=>{fromInput.value=toInput.value='';load().catch(e=>notify(e.message,'error'));};
+certButton.onclick=async()=>{
+ const seq=generation;
+ try{
+ const rows=await rest('matriculas','select=id,estudiante,estado&estado=neq.retirado&order=estudiante&limit=1000');if(seq!==generation)return;
+ const f=$('record');f.replaceChildren();$('editor').hidden=false;$('editor-title').textContent='Emitir certificado académico';
+ const l=element('label','','Estudiante / matrícula'),sel=element('select');sel.required=true;sel.add(new Option('Seleccionar estudiante',''));for(const m of rows)sel.add(new Option(m.estudiante+' · '+m.estado,m.id));l.append(sel);
+ const l2=element('label','','Tipo de certificado'),type=element('select');type.add(new Option('Aprobación','aprobacion'));type.add(new Option('Asistencia','asistencia'));l2.append(type);
+ const note=element('p','muted','Criterios provisionales: asistencia mínima del 80%; aprobación: promedio mínimo de 70 y matrícula aprobada.');const b=element('button','primary','Emitir y descargar PDF');f.append(l,l2,note,b);
+ f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{let data=await req('/rest/v1/rpc/emitir_certificado',{method:'POST',body:JSON.stringify({p_matricula:sel.value,p_tipo:type.value})});if(Array.isArray(data))data=data[0];if(seq===generation){$('editor').hidden=true;await load();}await certificatePDF(data);notify('Certificado emitido correctamente.');}catch(err){notify(err.message,'error');}finally{b.disabled=false;}};
+ }catch(e){notify(e.message,'error');}
+};
+function pdfDoc(options){if(!window.jspdf?.jsPDF)throw Error('La biblioteca PDF no cargó. Verifica tu conexión y vuelve a intentar.');return new window.jspdf.jsPDF(options);}
+function certificatePDF(row){
+ return Promise.resolve().then(()=>{
+ if(!row||!row.alumno_snapshot||!row.curso_snapshot||!/^[a-f0-9]{64}$/.test(row.hash))throw Error('Este certificado no tiene un hash verificable.');
+ if(typeof window.qrcode!=='function')throw Error('No se pudo cargar el generador QR.');
+ const d=pdfDoc({orientation:'landscape',unit:'mm',format:'a4'}),demo=row.alumno_snapshot.startsWith('DEMO · ');
+ const link=new window.URL('validar.html',window.location.href);link.searchParams.set('hash',row.hash);const qr=window.qrcode(0,'M');qr.addData(link.href);qr.make();
+ d.setFillColor(15,34,52);d.rect(0,0,297,26,'F');d.setFillColor(8,118,107);d.rect(0,26,297,3,'F');d.setTextColor(255,255,255);d.setFont('helvetica','bold');d.setFontSize(19);d.text('ASOCULSOR',20,16);d.setFontSize(10);d.text('FUNDACIÓN DE SORDOS',277,16,{align:'right'});
+ d.setDrawColor(8,118,107);d.setLineWidth(.8);d.roundedRect(10,35,277,162,3,3,'S');d.setTextColor(8,118,107);d.setFontSize(13);d.text('FORMACIÓN E INCLUSIÓN',148.5,47,{align:'center'});
+ d.setFontSize(27);d.setTextColor(15,34,52);d.text(row.tipo==='aprobacion'?'CERTIFICADO DE APROBACIÓN':'CERTIFICADO DE ASISTENCIA',148.5,60,{align:'center'});
+ if(demo){d.setTextColor(160,50,40);d.setFontSize(12);d.text('DEMO - SIN VALIDEZ INSTITUCIONAL',148.5,70,{align:'center'});}
+ d.setFont('helvetica','normal');d.setTextColor(65,83,103);d.setFontSize(12);d.text('Se reconoce la participación académica de:',148.5,81,{align:'center'});
+ d.setFont('helvetica','bold');d.setTextColor(15,34,52);d.setFontSize(24);d.text(d.splitTextToSize(row.alumno_snapshot,235),148.5,94,{align:'center'});
+ d.setFont('helvetica','normal');d.setFontSize(15);d.text(d.splitTextToSize(row.curso_snapshot,235),148.5,113,{align:'center'});
+ d.setFontSize(12);d.text('Asistencia: '+row.asistencia_pct+'%'+(row.promedio!=null?'    |    Promedio: '+row.promedio+'/100':''),148.5,132,{align:'center'});
+ d.text('Emitido: '+new Date(row.emitido).toLocaleDateString('es-EC'),148.5,142,{align:'center'});
+ const n=qr.getModuleCount(),size=35,cell=size/(n+8),x=235,y=151;
+ d.setFillColor(255,255,255);d.rect(x,y,size,size,'F');d.setFillColor(0,0,0);for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c))d.rect(x+(c+4)*cell,y+(r+4)*cell,cell+.012,cell+.012,'F');
+ d.setFontSize(9);d.setTextColor(65,83,103);d.text('Código de validación SHA-256',20,157);d.setFont('courier','normal');d.setFontSize(9);d.text(row.hash,20,165);d.setFont('helvetica','normal');d.text('Escanea el QR para comprobar el registro en ASOCULSOR.',20,173);d.text('Documento generado por el sistema. No constituye firma electrónica acreditada.',20,184);d.text('Validar QR',252.5,191,{align:'center'});d.link(x,y,size,size,{url:link.href});
+ d.save('ASOCULSOR-Certificado-'+row.id.slice(0,8)+'.pdf');
+ });
+}
+function csvExport(rows,fields,money,name){
+ const esc=(v,numeric=false)=>{if(v==null)return '""';let s=numeric&&Number.isFinite(Number(v))?String(v).replace('.',','):typeof v==='object'?JSON.stringify(v):String(v);if(!numeric&&/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
+ const csv=[fields.map(f=>esc(label(f))).join(';'),...rows.map(r=>fields.map(f=>esc(r[f],money.includes(f)||typeof r[f]==='number')).join(';'))].join('\r\n');
+ const url=window.URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=element('a');a.href=url;a.download=name+'.csv';a.click();setTimeout(()=>window.URL.revokeObjectURL(url),1000);
+}
+const previousExport=$('export').onclick;
+$('export').onclick=()=>{const r=reportFor();if(!r)return previousExport();const rows=visibleRows();if(!rows.length)return notify('No hay registros para exportar.');csvExport(rows,reportFields(r),reportMoney(r),'ASOCULSOR-'+r.table);notify('CSV compatible con Excel generado.');};
+pdfButton.onclick=()=>{try{
+ const r=reportFor(),rows=visibleRows();if(!r||!rows.length)return notify('No hay registros para exportar.');
+ const d=pdfDoc({orientation:'landscape',unit:'mm',format:'a4'}),fields=reportFields(r),money=reportMoney(r),width=267/fields.length;let y;
+ function page(){d.setFillColor(15,34,52);d.rect(0,0,297,23,'F');d.setTextColor(255,255,255);d.setFont('helvetica','bold');d.setFontSize(16);d.text('ASOCULSOR | '+r.title,15,14);d.setTextColor(65,83,103);d.setFontSize(10);d.setFont('helvetica','normal');d.text('Generado: '+new Date().toLocaleDateString('es-EC')+'  |  Desde: '+(fromInput.value||'Todos')+'  Hasta: '+(toInput.value||'Todos')+'  |  Registros: '+rows.length,15,30);d.setFillColor(225,240,237);d.rect(15,36,267,11,'F');d.setFont('helvetica','bold');fields.forEach((f,i)=>d.text(d.splitTextToSize(label(f),width-4),17+i*width,41));d.setFont('helvetica','normal');y=47;}
+ page();for(const [i,row] of rows.entries()){const cells=fields.map(f=>d.splitTextToSize(row[f]==null?'—':money.includes(f)?currency(row[f]):String(row[f]),width-4));const height=Math.max(10,...cells.map(c=>c.length*4+4));if(y+height>190){d.addPage();page();}if(i%2===0){d.setFillColor(245,248,250);d.rect(15,y,267,height,'F');}d.setTextColor(15,34,52);cells.forEach((c,j)=>d.text(c,17+j*width,y+5));y+=height;}
+ const totalField=({reporte_ingresos:'importe',reporte_ventas_producto:'total',reporte_cursos:'importe_matriculas',estado_cuotas:'saldo_pendiente'})[r.table];if(totalField){if(y>180){d.addPage();page();}d.setFont('helvetica','bold');d.text('Total: '+currency(rows.reduce((s,v)=>s+Number(v[totalField]||0),0)),15,y+9);}
+ const pages=d.getNumberOfPages();for(let i=1;i<=pages;i++){d.setPage(i);d.setFontSize(9);d.setTextColor(65,83,103);d.text('Reporte interno | Datos DEMO cuando corresponda',15,202);d.text(i+'/'+pages,282,202,{align:'right'});}d.save('ASOCULSOR-'+r.table+'.pdf');
+ }catch(e){notify(e.message,'error');}};
