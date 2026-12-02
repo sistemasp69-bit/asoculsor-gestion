@@ -79,19 +79,31 @@ $('cancel-reset').onclick=async()=>{const token=recoveryToken;recoveryToken=null
 recoveryForm.onsubmit=async e=>{
  e.preventDefault();const b=recoveryForm.querySelector('button');b.disabled=true;
  try{
- const redirect=new window.URL(window.location.pathname,window.location.origin).href;
+ const redirect='https://sistemasp69-bit.github.io/asoculsor-gestion/';
  await req('/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),{method:'POST',body:JSON.stringify({email:recoveryForm.elements.email.value.trim()})});
  notify('Si la cuenta existe y el envío está habilitado, recibirás un enlace. Revisa el correo y spam.');recoveryForm.reset();recoveryMode('login');
  }catch(err){notify('No se pudo procesar la solicitud. Intenta de nuevo más tarde o contacta al administrador.');}finally{b.disabled=false;}
 };
 (async()=>{
  const hash=new URLSearchParams(window.location.hash.slice(1));
- if(hash.get('type')==='recovery'&&hash.get('access_token')){
-  recoveryToken=hash.get('access_token');
-  history.replaceState(null,'',window.location.pathname+window.location.search);
-  try{await req('/auth/v1/user',{headers:{Authorization:'Bearer '+recoveryToken}});recoveryMode('reset');notify('Enlace validado. Establece tu nueva contraseña.');resetForm.elements.password.focus();}
-  catch{recoveryToken=null;recoveryMode('login');notify('El enlace no es válido o ha caducado. Solicita otro.');}
- }else if(hash.has('error')){history.replaceState(null,'',window.location.pathname+window.location.search);notify('El enlace no es válido o ha caducado. Solicita otro.');}
+ const query=new URLSearchParams(window.location.search);
+ const type=hash.get('type')||query.get('type');
+ const tokenHash=query.get('token_hash');
+ const access=hash.get('access_token');
+ const error=hash.get('error')||query.get('error')||hash.get('error_code')||query.get('error_code');
+ if(error){history.replaceState(null,'',window.location.pathname);recoveryMode('login');notify('El enlace no es válido, ya se utilizó o caducó. Solicita uno nuevo.','error');return;}
+ if(type!=='recovery'||(!access&&!tokenHash))return;
+ history.replaceState(null,'',window.location.pathname);
+ $('auth').hidden=true;$('forgot').hidden=true;$('auth-title').textContent='Validando enlace';$('auth-subtitle').textContent='Comprobando tu solicitud de recuperación.';
+ try{
+  if(tokenHash){
+   const data=await req('/auth/v1/verify',{method:'POST',body:JSON.stringify({token_hash:tokenHash,type:'recovery'})});
+   recoveryToken=data.access_token;
+  }else recoveryToken=access;
+  if(!recoveryToken)throw Error('Token no disponible');
+  await req('/auth/v1/user',{headers:{Authorization:'Bearer '+recoveryToken}});
+  recoveryMode('reset');notify('Enlace validado. Establece tu nueva contraseña.');resetForm.elements.password.focus();
+ }catch{recoveryToken=null;recoveryMode('login');notify('El enlace no es válido, ya se utilizó o ha caducado. Solicita otro.','error');}
 })();
 resetForm.onsubmit=async e=>{
  e.preventDefault();if(!recoveryToken){recoveryMode('login');return notify('Solicita un nuevo enlace de recuperación.');}
