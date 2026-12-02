@@ -52,3 +52,42 @@ $('export').onclick=()=>{if(!records.length)return notify('No hay registros.');c
 async function form(seq){const f=$('record');f.replaceChildren();if(!current[3]){f.hidden=true;return}f.hidden=false;const specs=current[3].split(',').map(parse);const fragment=document.createDocumentFragment();for(const s of specs){const l=document.createElement('label');l.textContent=label(s.name);let i;if(s.ref||s.type.includes('|')||s.type==='bool'){i=document.createElement('select');const blank=new Option('Seleccionar','');i.add(blank);let options;if(s.ref){const rows=await rest(s.ref,'select=id,'+s.type+'&limit=1000');options=rows.map(r=>[r.id,String(r[s.type]??r.id)]);}else options=(s.type==='bool'?['true','false']:s.type.split('|')).map(v=>[v,v]);for(const [v,t] of options)i.add(new Option(t,v));}else{i=document.createElement('input');i.type=s.type;if(s.type==='number')i.step='any';}i.name=s.name;if(editing&&editing[s.name]!=null)i.value=String(editing[s.name]).slice(0,s.type==='datetime-local'?16:undefined);l.append(i);fragment.append(l)}if(seq!==generation)return;const b=document.createElement('button');b.textContent=editing?'Guardar cambios':'Registrar';fragment.append(b);if(editing){const c=document.createElement('button');c.type='button';c.textContent='Cancelar';c.onclick=()=>{editing=null;form(generation).catch(e=>notify(e.message))};fragment.append(c)}f.append(fragment);f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{const payload={};for(const s of specs){const v=f.elements[s.name].value;if(v===''){if(editing&&editing[s.name]!=null)payload[s.name]=null;continue;}payload[s.name]=s.ref?v:s.type==='number'?Number(v):s.type==='bool'?v==='true':s.type==='datetime-local'?new Date(v).toISOString():v;}if(current[1]==='matriculas'&&!editing&&!('importe'in payload))payload.importe=0;if(current[1]==='cajas'&&!editing)payload.usuario=session.user.id;if(editing&&current[1]==='profiles')delete payload.id;const query=editing?'id=eq.'+editing.id:'';const result=await rest(current[1],query,{method:editing?'PATCH':'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(payload)});if(!result.length)throw Error('No se modificó ningún registro.');editing=null;await load();await form(generation);notify('Registro guardado correctamente.')}catch(e){notify(e.message)}finally{b.disabled=false}};}
 $('search').oninput=()=>current&&render();$('refresh').onclick=()=>load().then(()=>notify('Actualizado.')).catch(e=>notify(e.message));
 $('export').onclick=()=>{if(!records.length)return notify('No hay registros.');const keys=Object.keys(records[0]);const esc=v=>{let s=typeof v==='object'?JSON.stringify(v):String(v??'');if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};const csv=[keys.map(esc).join(','),...records.map(r=>keys.map(k=>esc(r[k])).join(','))].join('\r\n');const a=document.createElement('a');a.href=window.URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download=current[1]+'.csv';a.click();setTimeout(()=>window.URL.revokeObjectURL(a.href),1000);};
+
+/* Recuperación de contraseña mediante Supabase Auth (flujo implícito). */
+const recoveryForm=$('recover'), resetForm=$('reset-password');
+let recoveryToken=null;
+function recoveryMode(mode){
+ $('auth').hidden=mode!=='login'; $('forgot').hidden=mode!=='login';
+ recoveryForm.hidden=mode!=='recover';resetForm.hidden=mode!=='reset';
+}
+$('forgot').onclick=()=>{recoveryForm.elements.email.value=$('auth').elements.email.value;recoveryMode('recover');recoveryForm.elements.email.focus();};
+$('cancel-recover').onclick=()=>recoveryMode('login');
+$('cancel-reset').onclick=async()=>{const token=recoveryToken;recoveryToken=null;if(token)try{await req('/auth/v1/logout',{method:'POST',headers:{Authorization:'Bearer '+token}})}catch{}resetForm.reset();recoveryMode('login');};
+recoveryForm.onsubmit=async e=>{
+ e.preventDefault();const b=recoveryForm.querySelector('button');b.disabled=true;
+ try{
+ const redirect=new window.URL(window.location.pathname,window.location.origin).href;
+ await req('/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),{method:'POST',body:JSON.stringify({email:recoveryForm.elements.email.value.trim()})});
+ notify('Si la cuenta existe y el envío está habilitado, recibirás un enlace. Revisa el correo y spam.');recoveryForm.reset();recoveryMode('login');
+ }catch(err){notify('No se pudo procesar la solicitud. Intenta de nuevo más tarde o contacta al administrador.');}finally{b.disabled=false;}
+};
+(async()=>{
+ const hash=new URLSearchParams(window.location.hash.slice(1));
+ if(hash.get('type')==='recovery'&&hash.get('access_token')){
+  recoveryToken=hash.get('access_token');
+  history.replaceState(null,'',window.location.pathname+window.location.search);
+  try{await req('/auth/v1/user',{headers:{Authorization:'Bearer '+recoveryToken}});recoveryMode('reset');notify('Enlace validado. Establece tu nueva contraseña.');resetForm.elements.password.focus();}
+  catch{recoveryToken=null;recoveryMode('login');notify('El enlace no es válido o ha caducado. Solicita otro.');}
+ }else if(hash.has('error')){history.replaceState(null,'',window.location.pathname+window.location.search);notify('El enlace no es válido o ha caducado. Solicita otro.');}
+})();
+resetForm.onsubmit=async e=>{
+ e.preventDefault();if(!recoveryToken){recoveryMode('login');return notify('Solicita un nuevo enlace de recuperación.');}
+ const password=resetForm.elements.password.value;
+ if(password.length<12||password!==resetForm.elements.confirm.value)return notify('Las contraseñas deben coincidir y contener al menos 12 caracteres.');
+ const b=resetForm.querySelector('button');b.disabled=true;
+ try{
+ await req('/auth/v1/user',{method:'PUT',headers:{Authorization:'Bearer '+recoveryToken},body:JSON.stringify({password})});
+ try{await req('/auth/v1/logout?scope=global',{method:'POST',headers:{Authorization:'Bearer '+recoveryToken}})}catch{}
+ recoveryToken=null;resetForm.reset();$('auth').reset();recoveryMode('login');notify('Contraseña actualizada. Inicia sesión con tu nueva contraseña.');
+ }catch{notify('No se pudo actualizar la contraseña. Comprueba el enlace o solicita otro.');}finally{b.disabled=false;}
+};
