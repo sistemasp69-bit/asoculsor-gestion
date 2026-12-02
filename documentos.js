@@ -122,7 +122,7 @@ function csvExport(rows,fields,money,name){
  const url=window.URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=element('a');a.href=url;a.download=name+'.csv';a.click();setTimeout(()=>window.URL.revokeObjectURL(url),1000);
 }
 const previousExport=$('export').onclick;
-$('export').onclick=()=>{const r=reportFor();if(!r)return previousExport();const rows=visibleRows();if(!rows.length)return notify('No hay registros para exportar.');csvExport(rows,reportFields(r),reportMoney(r),'ASOCULSOR-'+r.table);notify('CSV compatible con Excel generado.');};
+$('export').onclick=()=>{const r=reportFor();if(!r){if(current?.[1]==='certificados'){const rows=visibleRows();if(!rows.length)return notify('No hay certificados para exportar.');csvExport(rows,['alumno_snapshot','curso_snapshot','tipo','asistencia_pct','promedio','emitido','hash'],['asistencia_pct','promedio'],'ASOCULSOR-Certificados');notify('Listado de certificados exportado para Excel.');return;}return previousExport();}const rows=visibleRows();if(!rows.length)return notify('No hay registros para exportar.');csvExport(rows,reportFields(r),reportMoney(r),'ASOCULSOR-'+r.table);notify('CSV compatible con Excel generado.');};
 pdfButton.onclick=()=>{try{
  const r=reportFor(),rows=visibleRows();if(!r||!rows.length)return notify('No hay registros para exportar.');
  const d=pdfDoc({orientation:'landscape',unit:'mm',format:'a4'}),fields=reportFields(r),money=reportMoney(r),width=267/fields.length;let y;
