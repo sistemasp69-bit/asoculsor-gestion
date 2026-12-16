@@ -56,7 +56,7 @@ render=function(){
  if(!current)return;
  const r=reportFor(),isCert=current[1]==='certificados';documentActions.hidden=!(r||isCert);
  for(const node of [fromLabel,toLabel,filterButton,resetFilter])node.hidden=!r?.date;
- pdfButton.hidden=!r;certButton.hidden=!isCert;
+ design.hidden=!isCert;pdfButton.hidden=!r;certButton.hidden=!isCert;
  if(r){
   const rows=visibleRows(),fields=reportFields(r),money=reportMoney(r);
   docTable(fields,rows,(f,v)=>v==null?'—':money.includes(f)?currency(v):String(v));
@@ -70,7 +70,7 @@ render=function(){
   const rows=visibleRows();docTable(['alumno_snapshot','curso_snapshot','tipo','asistencia_pct','promedio','emitido'],rows,(f,v,row)=>v==null?'—':f==='emitido'?new Date(v).toLocaleDateString('es-EC'):String(v),(td,row)=>{
    const valid=/^[a-f0-9]{64}$/.test(row.hash||'')&&row.alumno_snapshot&&row.curso_snapshot;
    if(!valid){td.append(element('span','muted','Ejemplo sin validez'));return;}
-   const b=element('button','primary','↓ PDF + QR');b.onclick=()=>certificatePDF(row).catch(e=>notify(e.message,'error'));td.append(b);
+   const b=element('button','primary','↓ PDF + QR');b.onclick=()=>certificatePDF(row).catch(e=>notify(e.message,'error'));const re=element('button','secondary','Reemitir');re.onclick=()=>editarPDF(row);td.append(b,re);
   });
   $('metrics').replaceChildren();metric($('metrics'),'Certificados registrados',rows.length,'Incluye ejemplos identificados');metric($('metrics'),'Con hash de validación',rows.filter(v=>/^[a-f0-9]{64}$/.test(v.hash||'')&&v.alumno_snapshot).length,'Descargables');$('new-record').hidden=true;return;
  }
@@ -95,24 +95,109 @@ certButton.onclick=async()=>{
  }catch(e){notify(e.message,'error');}
 };
 function pdfDoc(options){if(!window.jspdf?.jsPDF)throw Error('La biblioteca PDF no cargó. Verifica tu conexión y vuelve a intentar.');return new window.jspdf.jsPDF(options);}
+const defaults = {
+  lema:'FORMACIÓN E INCLUSIÓN', texto:'Se reconoce la participación académica de:',
+  firma:'', cargo:'', color:'#08766b'
+};
+let formato = {...defaults};
+function editarPDF(row){
+ const f=$('record');
+ f.replaceChildren();
+ $('editor').hidden=false;
+ $('editor-title').textContent=row?'Reemitir certificado':'Personalizar PDF';
+ const field=(key,title,value,max,kind='text')=>{
+   const l=element('label','',title), i=element('input');
+   i.name=key; i.type=kind; i.maxLength=max; i.value=value;
+   l.append(i); f.append(l); return i;
+ };
+ const note=element('p','muted');
+ note.style.gridColumn='1/-1'; f.append(note);
+ if(row){
+   note.textContent=row.alumno_snapshot+' · '+row.curso_snapshot+' · '+row.tipo+
+   '. Corrige primero Matrículas, Cursos, Asistencias o Evaluaciones. Se recalcularán los resultados y el QR anterior dejará de ser válido.';
+   const reason=field('motivo','Motivo de la corrección','',240);
+   reason.required=true; reason.minLength=5;
+ }else{
+   note.textContent='Se aplicará a las próximas descargas durante esta sesión. El QR verifica el registro académico. No acredita el texto ni la firma.';
+   field('lema','Lema',formato.lema,54).required=true;
+   field('texto','Texto introductorio',formato.texto,86).required=true;
+   field('firma','Nombre del firmante',formato.firma,38);
+   field('cargo','Cargo',formato.cargo,40);
+   field('color','Color de detalle',formato.color,7,'color');
+   const reset=element('button','secondary','Restablecer');
+   reset.type='button';reset.onclick=()=>{for(const k in defaults)f.elements[k].value=defaults[k]};
+   f.append(reset);
+ }
+ const save=element('button','primary',row?'Reemitir y descargar':'Aplicar diseño');
+ f.append(save);
+ const seq=generation;
+ f.onsubmit=async e=>{
+   e.preventDefault();
+   if(seq!==generation)return;
+   const values=Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()]));
+   if(!row){
+     if(!values.lema||!values.texto)return notify('Completa el lema y el texto.','error');
+     formato=values; $('editor').hidden=true;notify('Diseño aplicado. Descarga el PDF + QR.');return;
+   }
+   if(values.motivo.length<5)return notify('Escribe al menos cinco caracteres.','error');
+   if(!confirm('¿Reemplazar el certificado y desactivar su código anterior?'))return;
+   save.disabled=true;
+   let completed=false;
+   try{
+     const result=await req('/rest/v1/rpc/reemitir_certificado',{
+       method:'POST',body:JSON.stringify({p_id:row.id,p_motivo:values.motivo})
+     });
+     completed=true;
+     if(seq!==generation)return;
+     $('editor').hidden=true;await load(seq);
+     if(seq!==generation)return;
+     await certificatePDF(Array.isArray(result)?result[0]:result);
+     notify('Certificado reemitido. Utiliza el nuevo QR.');
+   }catch(err){
+     notify(completed?'Reemisión registrada. Actualiza y descarga PDF + QR.':
+       /reemitir_certificado|PGRST202/.test(err.message)?'Falta habilitar la reemisión en Supabase.':err.message,'error');
+   }finally{save.disabled=false}
+ };
+ f.querySelector('input').focus();
+}
+const design=element('button','secondary','Personalizar PDF');
+design.type='button';design.onclick=()=>editarPDF(null);
+documentActions.append(design);
+const salir=logout;
+logout=async function(...args){formato={...defaults};return salir(...args)};
+$('logout').onclick=()=>logout();
+function lineaPDF(d,text,x,y,width,size){
+ d.setFontSize(size);
+ const fit=size*width/Math.max(1,d.getTextWidth(text));
+ if(fit<7)throw Error('Texto demasiado largo para el certificado.');
+ d.setFontSize(Math.min(size,fit));
+ d.text(text,x,y,{align:'center'});
+}
 function certificatePDF(row){
  return Promise.resolve().then(()=>{
  if(!row||!row.alumno_snapshot||!row.curso_snapshot||!/^[a-f0-9]{64}$/.test(row.hash))throw Error('Este certificado no tiene un hash verificable.');
  if(typeof window.qrcode!=='function')throw Error('No se pudo cargar el generador QR.');
  const d=pdfDoc({orientation:'landscape',unit:'mm',format:'a4'}),demo=row.alumno_snapshot.startsWith('DEMO · ');
  const link=new window.URL('validar.html',window.location.href);link.searchParams.set('hash',row.hash);const qr=window.qrcode(0,'M');qr.addData(link.href);qr.make();
- d.setFillColor(15,34,52);d.rect(0,0,297,26,'F');d.setFillColor(8,118,107);d.rect(0,26,297,3,'F');d.setTextColor(255,255,255);d.setFont('helvetica','bold');d.setFontSize(19);d.text('ASOCULSOR',20,16);d.setFontSize(10);d.text('FUNDACIÓN DE SORDOS',277,16,{align:'right'});
- d.setDrawColor(8,118,107);d.setLineWidth(.8);d.roundedRect(10,35,277,162,3,3,'S');d.setTextColor(8,118,107);d.setFontSize(13);d.text('FORMACIÓN E INCLUSIÓN',148.5,47,{align:'center'});
+ d.setFillColor(15,34,52);d.rect(0,0,297,26,'F');d.setFillColor(formato.color);d.rect(0,26,297,3,'F');d.setTextColor(255,255,255);d.setFont('helvetica','bold');d.setFontSize(19);d.text('ASOCULSOR',20,16);d.setFontSize(10);d.text('FUNDACIÓN DE SORDOS',277,16,{align:'right'});
+ d.setDrawColor(formato.color);d.setLineWidth(.8);d.roundedRect(10,35,277,162,3,3,'S');d.setTextColor(formato.color);d.setFontSize(13);lineaPDF(d,formato.lema,148.5,47,230,13);
  d.setFontSize(27);d.setTextColor(15,34,52);d.text(row.tipo==='aprobacion'?'CERTIFICADO DE APROBACIÓN':'CERTIFICADO DE ASISTENCIA',148.5,60,{align:'center'});
  if(demo){d.setTextColor(160,50,40);d.setFontSize(12);d.text('DEMO - SIN VALIDEZ INSTITUCIONAL',148.5,70,{align:'center'});}
- d.setFont('helvetica','normal');d.setTextColor(65,83,103);d.setFontSize(12);d.text('Se reconoce la participación académica de:',148.5,81,{align:'center'});
- d.setFont('helvetica','bold');d.setTextColor(15,34,52);d.setFontSize(24);d.text(d.splitTextToSize(row.alumno_snapshot,235),148.5,94,{align:'center'});
- d.setFont('helvetica','normal');d.setFontSize(15);d.text(d.splitTextToSize(row.curso_snapshot,235),148.5,113,{align:'center'});
+ d.setFont('helvetica','normal');d.setTextColor(65,83,103);d.setFontSize(12);lineaPDF(d,formato.texto,148.5,81,240,12);
+ d.setFont('helvetica','bold');d.setTextColor(15,34,52);d.setFontSize(24);lineaPDF(d,row.alumno_snapshot,148.5,96,235,24);
+ d.setFont('helvetica','normal');d.setFontSize(15);lineaPDF(d,row.curso_snapshot,148.5,113,235,15);
  d.setFontSize(12);d.text('Asistencia: '+row.asistencia_pct+'%'+(row.promedio!=null?'    |    Promedio: '+row.promedio+'/100':''),148.5,132,{align:'center'});
  d.text('Emitido: '+new Date(row.emitido).toLocaleDateString('es-EC'),148.5,142,{align:'center'});
  const n=qr.getModuleCount(),size=35,cell=size/(n+8),x=235,y=151;
  d.setFillColor(255,255,255);d.rect(x,y,size,size,'F');d.setFillColor(0,0,0);for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c))d.rect(x+(c+4)*cell,y+(r+4)*cell,cell+.012,cell+.012,'F');
  d.setFontSize(9);d.setTextColor(65,83,103);d.text('Código de validación SHA-256',20,157);d.setFont('courier','normal');d.setFontSize(9);d.text(row.hash,20,165);d.setFont('helvetica','normal');d.text('Escanea el QR para comprobar el registro en ASOCULSOR.',20,173);d.text('Documento generado por el sistema. No constituye firma electrónica acreditada.',20,184);d.text('Validar QR',252.5,191,{align:'center'});d.link(x,y,size,size,{url:link.href});
+ if(formato.firma||formato.cargo){
+   d.line(156,165,224,165);
+   d.setFont('helvetica','bold');
+   lineaPDF(d,formato.firma,190,171,68,11);
+   d.setFont('helvetica','normal');
+   lineaPDF(d,formato.cargo,190,177,68,10);
+ }
  d.save('ASOCULSOR-Certificado-'+row.id.slice(0,8)+'.pdf');
  });
 }
