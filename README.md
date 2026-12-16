@@ -36,10 +36,11 @@ En Authentication → URL Configuration revisa Site URL y Redirect URLs para la 
 
 ## Modificar un certificado
 
-- En Formación → Certificados PDF, pulsa Personalizar PDF. Selecciona Institucional, Lengua de señas o Taller comunitario. Ajusta el texto y el firmante. Aplica el diseño y descarga PDF + QR. El formato dura la sesión y no cambia el registro.
+- En Formación → Certificados PDF, pulsa Personalizar PDF. Selecciona Institucional, Lengua de señas o Taller comunitario. Ajusta el texto y el firmante. Aplica el diseño y pulsa PDF + QR. El formato dura la sesión y no cambia el registro.
 - Para una errata del mismo estudiante, pulsa Corregir nombre. Revisa la matrícula y el curso, escribe el nombre y un motivo de 5 a 240 caracteres, pulsa Reemitir y descargar y confirma. Se actualizan la matrícula y ese certificado en una transacción. Los otros certificados y la ficha del socio conservan sus datos.
 - Para calificaciones o asistencias, corrige primero Evaluaciones o Asistencias. Después pulsa Reemitir. Una corrección del catálogo de Cursos afecta a todo el grupo.
 - Se exige al menos 80 % de asistencia. Para aprobación se requiere además matrícula aprobada y promedio mínimo de 70/100. Si se rechaza la operación, el certificado previo sigue vigente. Escala cualquier solicitud de anulación a coordinación.
+- Al emitir, reemitir o pulsar PDF + QR se abre «Editar antes de descargar». Elige Descargar PDF editable para cambiar lema, introducción, firmante y cargo con un lector de formularios y guardar una copia local. Descargar PDF final genera un archivo sin campos rellenables. Para corregir nombre o datos académicos usa la reemisión en el sistema.
 - Comprueba el nuevo QR, la invalidez del anterior y la entrada REEMISION en Auditoría. Si falla la descarga, actualiza y vuelve a descargar sin repetir la reemisión. El QR confirma el registro, no la firma electrónica ni cada palabra del PDF.
 
 ## Mantenimiento y publicación
