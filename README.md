@@ -1,6 +1,6 @@
 # ASOCULSOR · Guía de continuidad
 
-La Fundación de Sordos ASOCULSOR usa una aplicación web estática alojada en GitHub Pages. El navegador consulta Supabase Auth y PostgreSQL mediante la API REST. El proyecto está en desarrollo. Usa datos ficticios hasta completar las pruebas de seguridad y operación.
+La Fundación de Sordos ASOCULSOR usa una aplicación web estática alojada en GitHub Pages. El navegador consulta Supabase Auth y PostgreSQL mediante la API REST. La aplicación usa los registros operativos de la fundación. El material de capacitación se conserva por separado. Antes de cargar datos sensibles, verifica las copias de seguridad, la restauración y los permisos de cada perfil.
 
 ## Dónde entrar
 
@@ -12,6 +12,14 @@ La Fundación de Sordos ASOCULSOR usa una aplicación web estática alojada en G
 | Revisar la publicación | [Actions](https://github.com/sistemasp69-bit/asoculsor-gestion/actions) | Para publicar, permisos de escritura y revisión |
 | Administrar la base | [Panel del proyecto](https://supabase.com/dashboard/project/wyursucajrputzzcwoxb) | Cuenta propia invitada a la organización |
 | Revisar el alcance | [Requisitos y pruebas](docs/requerimientos.md) | Lectura pública |
+
+## Primer registro operativo
+
+El panel puede comenzar en cero. El perfil administrativo se conserva. Crea la ficha de socio cuando corresponda y registra el curso, la cohorte y la matrícula. Añade las sesiones, asistencias y evaluaciones reales antes de emitir un certificado. Para caja, abre un turno con el saldo contado y verifica el arqueo al cerrar.
+
+La migración separar_practica_inicial registra las referencias de la carga de capacitación en private.practica_inicial. Las políticas por fila las excluyen de los módulos e informes. El historial de auditoría conserva los sucesos originales. En el panel administrativo de Supabase los datos históricos todavía existen. Para reproducir los indicadores de la aplicación utiliza un perfil autorizado bajo las políticas de la aplicación. No vuelvas a ejecutar la clasificación inicial.
+
+El verificador público rechaza códigos de capacitación. Los certificados reales requieren un registro elegible. La comprobación del código no constituye firma electrónica y los recibos internos no son comprobantes autorizados por el SRI.
 
 ## Primera ejecución
 
@@ -36,7 +44,7 @@ En Authentication → URL Configuration revisa Site URL y Redirect URLs para la 
 
 ## Mantenimiento y publicación
 
-1. En Database → Migrations compara el historial con los scripts de supabase/migrations. Los diez scripts son para una instancia nueva en orden cronológico. En la instalación existente ya se aplicaron. Para las dos últimas funciones, el panel registró 20261216062228 y 20261216064430, mientras que los archivos usan 20261216090000 y 20261216100000. Compara nombres y definiciones antes de sincronizar historiales. Evita ejecutar un despliegue automático de SQL sobre esta base.
+1. En Database → Migrations compara el historial con los scripts de supabase/migrations. Los once scripts son para una instancia nueva en orden cronológico. En la instalación existente ya se aplicaron. Para las tres últimas migraciones, el panel registró 20261216062228, 20261216064430 y 20261216071147. Los archivos correspondientes usan 20261216090000, 20261216100000 y 20261216110000. Compara nombres y definiciones antes de sincronizar historiales. Evita ejecutar un despliegue automático de SQL sobre esta base.
 2. El estado de conexión del repositorio en Supabase se refiere a la integración directa. El cliente web utiliza la API. Publicar en Pages no instala cambios de base de datos.
 3. Conserva un respaldo y ensaya su restauración fuera de producción. Prepara una rama, revisa el cambio y verifica la autorización en servidor. Actualiza el parámetro de versión del script en index.html si cambias el cliente.
 4. Integra la revisión en main. En Actions verifica el despliegue de Pages y prueba la dirección pública en una ventana privada. Ante un fallo del cliente, revierte el cambio de la web. Las modificaciones de datos requieren un procedimiento independiente.
