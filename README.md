@@ -1,19 +1,43 @@
-# ASOCULSOR — Gestión administrativa
+# ASOCULSOR · Guía de continuidad
 
-Proyecto web para la Fundación de Sordos ASOCULSOR. Backend PostgreSQL y Auth de Supabase. Código sin datos personales ni credenciales privilegiadas.
+La Fundación de Sordos ASOCULSOR usa una aplicación web estática alojada en GitHub Pages. El navegador consulta Supabase Auth y PostgreSQL mediante la API REST. El proyecto está en desarrollo. Usa datos ficticios hasta completar las pruebas de seguridad y operación.
 
-**Estado:** desarrollo; no utilizar datos reales hasta terminar pruebas y revisión de seguridad.
+## Dónde entrar
 
-Ejecutar `python -m http.server 8000` en la raíz y abrir http://localhost:8000. Para publicar, usar un alojamiento HTTPS. El administrador debe crearse en Supabase Authentication y recibir el rol `admin` en `profiles` después de verificar su correo.
+| Tarea | Enlace | Acceso necesario |
+|---|---|---|
+| Operar la aplicación | [ASOCULSOR](https://sistemasp69-bit.github.io/asoculsor-gestion/) | Cuenta de la aplicación con perfil asignado |
+| Consultar un documento | [Verificar certificado](https://sistemasp69-bit.github.io/asoculsor-gestion/validar.html) | Código de 64 caracteres o QR |
+| Descargar el código | [Repositorio](https://github.com/sistemasp69-bit/asoculsor-gestion) | Lectura pública. Elegir Code → Download ZIP |
+| Revisar la publicación | [Actions](https://github.com/sistemasp69-bit/asoculsor-gestion/actions) | Para publicar, permisos de escritura y revisión |
+| Administrar la base | [Panel del proyecto](https://supabase.com/dashboard/project/wyursucajrputzzcwoxb) | Cuenta propia invitada a la organización |
+| Revisar el alcance | [Requisitos y pruebas](docs/requerimientos.md) | Lectura pública |
 
-Facturación SRI, certificación digital, pruebas de carga, backups y accesibilidad certificada pendientes de validación.
+## Primera ejecución
 
-## Recuperación de contraseña
+1. Extrae el ZIP. Abre la carpeta donde están index.html, app.js y documentos.js.
+2. Para una prueba aislada, configura antes una instancia de desarrollo. Cambia el dominio y la clave publicable en app.js y validar.js. La copia original apunta al servicio activo.
+3. Con Python 3, ejecuta `python -m http.server 8000 --bind 127.0.0.1` y abre [la copia local](http://127.0.0.1:8000/). Detén el servidor con Ctrl+C. El sitio publicado funciona sin instalar Python.
+4. Se necesita conexión a Internet para la API y las bibliotecas jsPDF 4.2.1 y qrcode-generator 1.4.4. Para un QR que funcione fuera de tu equipo, genera el documento en el sitio HTTPS correspondiente.
 
-La interfaz utiliza Supabase Auth: POST /auth/v1/recover y PUT /auth/v1/user con el token temporal de recuperación. No guarda contraseñas en las tablas de la aplicación.
+## Cuentas y responsabilidades
 
-1. En Supabase Authentication > URL Configuration, establecer Site URL a https://sistemasp69-bit.github.io/asoculsor-gestion/ y añadir esa misma URL a Redirect URLs (también http://localhost:8000/ para desarrollo, si se usa).
-2. Crear el usuario administrativo en Authentication > Users y verificar su correo. Asignar el rol admin en profiles mediante SQL Editor, nunca desde un formulario público.
-3. En producción configurar SMTP propio y comprobar recepción del correo; el SMTP por defecto tiene restricciones. Probar envío, enlace, nueva contraseña e inicio de sesión.
+En Supabase abre Authentication → Users para gestionar cuentas autorizadas. Una vez confirmado el correo, relaciona el identificador con profiles.id y asigna el mínimo rol necesario. Usa admin para administración, academico para formación, caja para ventas, secretaria para socios y socio para consulta individual. Verifica el acceso con la cuenta asignada. La invitación a GitHub o al panel de Supabase se gestiona por separado.
 
-Las migraciones aplicadas están versionadas en supabase/migrations. No ejecutarlas nuevamente sobre la base ya instalada. El repositorio es público actualmente; no guardar información personal, respaldos o claves secretas.
+En Authentication → URL Configuration revisa Site URL y Redirect URLs para la recuperación de acceso. Autoriza únicamente las direcciones previstas. Valida el envío del enlace y el retorno con una cuenta de prueba. No guardes claves de servicio, contraseñas, tokens, listados de usuarios ni respaldos en el repositorio.
+
+## Modificar un certificado
+
+- En Formación → Certificados PDF, pulsa Personalizar PDF. Selecciona Institucional, Lengua de señas o Taller comunitario. Ajusta el texto y el firmante. Aplica el diseño y descarga PDF + QR. El formato dura la sesión y no cambia el registro.
+- Para una errata del mismo estudiante, pulsa Corregir nombre. Revisa la matrícula y el curso, escribe el nombre y un motivo de 5 a 240 caracteres, pulsa Reemitir y descargar y confirma. Se actualizan la matrícula y ese certificado en una transacción. Los otros certificados y la ficha del socio conservan sus datos.
+- Para calificaciones o asistencias, corrige primero Evaluaciones o Asistencias. Después pulsa Reemitir. Una corrección del catálogo de Cursos afecta a todo el grupo.
+- Se exige al menos 80 % de asistencia. Para aprobación se requiere además matrícula aprobada y promedio mínimo de 70/100. Si se rechaza la operación, el certificado previo sigue vigente. Escala cualquier solicitud de anulación a coordinación.
+- Comprueba el nuevo QR, la invalidez del anterior y la entrada REEMISION en Auditoría. Si falla la descarga, actualiza y vuelve a descargar sin repetir la reemisión. El QR confirma el registro, no la firma electrónica ni cada palabra del PDF.
+
+## Mantenimiento y publicación
+
+1. En Database → Migrations compara el historial con los scripts de supabase/migrations. Los diez scripts son para una instancia nueva en orden cronológico. En la instalación existente ya se aplicaron. Para las dos últimas funciones, el panel registró 20261216062228 y 20261216064430, mientras que los archivos usan 20261216090000 y 20261216100000. Compara nombres y definiciones antes de sincronizar historiales. Evita ejecutar un despliegue automático de SQL sobre esta base.
+2. El estado de conexión del repositorio en Supabase se refiere a la integración directa. El cliente web utiliza la API. Publicar en Pages no instala cambios de base de datos.
+3. Conserva un respaldo y ensaya su restauración fuera de producción. Prepara una rama, revisa el cambio y verifica la autorización en servidor. Actualiza el parámetro de versión del script en index.html si cambias el cliente.
+4. Integra la revisión en main. En Actions verifica el despliegue de Pages y prueba la dirección pública en una ventana privada. Ante un fallo del cliente, revierte el cambio de la web. Las modificaciones de datos requieren un procedimiento independiente.
+5. Entrega al siguiente responsable el historial de cambios, informes de pruebas, referencias de respaldo y accesos individuales. Confirma que puede entrar con su propia cuenta antes de retirar accesos anteriores.
