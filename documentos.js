@@ -70,7 +70,18 @@ render=function(){
   const rows=visibleRows();docTable(['alumno_snapshot','curso_snapshot','tipo','asistencia_pct','promedio','emitido'],rows,(f,v,row)=>v==null?'—':f==='emitido'?new Date(v).toLocaleDateString('es-EC'):String(v),(td,row)=>{
    const valid=/^[a-f0-9]{64}$/.test(row.hash||'')&&row.alumno_snapshot&&row.curso_snapshot;
    if(!valid){td.append(element('span','muted','Ejemplo sin validez'));return;}
-   const b=element('button','primary','↓ PDF + QR');b.onclick=()=>certificatePDF(row).catch(e=>notify(e.message,'error'));const re=element('button','secondary','Reemitir');re.onclick=()=>editarPDF(row);td.append(b,re);
+   const b=element('button','primary','↓ PDF + QR');b.onclick=()=>certificatePDF(row).catch(e=>notify(e.message,'error'));const re=element('button','secondary','Reemitir');re.onclick=()=>editarPDF(row);const fix=element('button','secondary','Corregir nombre');
+   fix.onclick=async()=>{
+     const seq=generation;
+     fix.disabled=true;
+     try{
+       const [mat]=await rest('matriculas','select=estudiante&id=eq.'+encodeURIComponent(row.matricula_id));
+       if(seq!==generation)return;
+       if(!mat?.estudiante)throw Error('Matrícula no disponible.');
+       editarPDF(row,mat.estudiante);
+     }catch(err){notify(err.message,'error')}finally{fix.disabled=false}
+   };
+   td.style.minWidth='155px';td.append(b,fix,re);
   });
   $('metrics').replaceChildren();metric($('metrics'),'Certificados registrados',rows.length,'Incluye ejemplos identificados');metric($('metrics'),'Con hash de validación',rows.filter(v=>/^[a-f0-9]{64}$/.test(v.hash||'')&&v.alumno_snapshot).length,'Descargables');$('new-record').hidden=true;return;
  }
@@ -100,11 +111,17 @@ const defaults = {
   firma:'', cargo:'', color:'#08766b'
 };
 let formato = {...defaults};
-function editarPDF(row){
+const plantillas={
+  'Institucional':defaults,
+  'Lengua de señas':{...defaults,lema:'ESCUELA DE LENGUA DE SEÑAS',texto:'La Fundación de Sordos ASOCULSOR otorga este certificado a',color:'#22529b'},
+  'Taller comunitario':{...defaults,lema:'TALLERES COMUNITARIOS',texto:'En reconocimiento a la participación de',color:'#863e62'}
+};
+function editarPDF(row,original=null){
+ const corregir=original!==null;
  const f=$('record');
  f.replaceChildren();
  $('editor').hidden=false;
- $('editor-title').textContent=row?'Reemitir certificado':'Personalizar PDF';
+ $('editor-title').textContent=corregir?'Corregir nombre y reemitir':row?'Reemitir certificado':'Personalizar PDF';
  const field=(key,title,value,max,kind='text')=>{
    const l=element('label','',title), i=element('input');
    i.name=key; i.type=kind; i.maxLength=max; i.value=value;
@@ -115,17 +132,31 @@ function editarPDF(row){
  if(row){
    note.textContent=row.alumno_snapshot+' · '+row.curso_snapshot+' · '+row.tipo+
    '. Corrige primero Matrículas, Cursos, Asistencias o Evaluaciones. Se recalcularán los resultados y el QR anterior dejará de ser válido.';
+   if(corregir){
+     note.textContent='En el certificado figura '+row.alumno_snapshot+' · '+row.curso_snapshot+
+      '. Corrige solo una errata de la misma persona. Se actualizará esta matrícula y se sustituirá este QR. Otros certificados y la ficha del socio no cambian.';
+     const name=field('nombre','Nombre en la matrícula',original,100);
+     name.required=true;name.minLength=2;
+   }
    const reason=field('motivo','Motivo de la corrección','',240);
    reason.required=true; reason.minLength=5;
  }else{
    note.textContent='Se aplicará a las próximas descargas durante esta sesión. El QR verifica el registro académico. No acredita el texto ni la firma.';
+   const label=element('label','','Plantilla'),preset=element('select');
+   preset.add(new Option('Diseño actual',''));
+   for(const key of Object.keys(plantillas))preset.add(new Option(key,key));
+   label.append(preset);f.append(label);
+   preset.onchange=()=>{
+     const style=plantillas[preset.value]||formato;
+     for(const key of ['lema','texto','color'])f.elements[key].value=style[key];
+   };
    field('lema','Lema',formato.lema,54).required=true;
    field('texto','Texto introductorio',formato.texto,86).required=true;
    field('firma','Nombre del firmante',formato.firma,38);
    field('cargo','Cargo',formato.cargo,40);
    field('color','Color de detalle',formato.color,7,'color');
    const reset=element('button','secondary','Restablecer');
-   reset.type='button';reset.onclick=()=>{for(const k in defaults)f.elements[k].value=defaults[k]};
+   reset.type='button';reset.onclick=()=>{preset.value="Institucional";for(const k in defaults)f.elements[k].value=defaults[k]};
    f.append(reset);
  }
  const save=element('button','primary',row?'Reemitir y descargar':'Aplicar diseño');
@@ -140,12 +171,19 @@ function editarPDF(row){
      formato=values; $('editor').hidden=true;notify('Diseño aplicado. Descarga el PDF + QR.');return;
    }
    if(values.motivo.length<5)return notify('Escribe al menos cinco caracteres.','error');
-   if(!confirm('¿Reemplazar el certificado y desactivar su código anterior?'))return;
+   if(corregir&&(values.nombre.length<2||values.nombre===original)){
+     return notify('Escribe un nombre corregido diferente del actual.','error');
+   }
+   const warning=corregir?'¿Cambiar «'+original+'» por «'+values.nombre+'» en la matrícula y sustituir el QR?':'¿Reemplazar el certificado y desactivar su código anterior?';
+   if(!confirm(warning))return;
    save.disabled=true;
    let completed=false;
    try{
-     const result=await req('/rest/v1/rpc/reemitir_certificado',{
-       method:'POST',body:JSON.stringify({p_id:row.id,p_motivo:values.motivo})
+     const body={p_id:row.id,p_motivo:values.motivo};
+     if(corregir)Object.assign(body,{p_anterior:original,p_nombre:values.nombre});
+     const rpc=corregir?'corregir_nombre_certificado':'reemitir_certificado';
+     const result=await req('/rest/v1/rpc/'+rpc,{
+       method:'POST',body:JSON.stringify(body)
      });
      completed=true;
      if(seq!==generation)return;
@@ -159,6 +197,7 @@ function editarPDF(row){
    }finally{save.disabled=false}
  };
  f.querySelector('input').focus();
+ $('editor').scrollIntoView({block:'center'});
 }
 const design=element('button','secondary','Personalizar PDF');
 design.type='button';design.onclick=()=>editarPDF(null);
