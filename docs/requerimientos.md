@@ -1,6 +1,6 @@
 # Matriz de cumplimiento — ASOCULSOR
 
-Estado de desarrollo. Implementado significa que existe código, no una certificación de funcionamiento en producción. Los datos DEMO no tienen validez institucional.
+Versión operativa. Los registros de capacitación quedan fuera de la consulta ordinaria y de los informes. Las verificaciones pendientes se detallan por requisito.
 
 | Código | Requisito | Estado y evidencia |
 |---|---|---|
@@ -11,7 +11,7 @@ Estado de desarrollo. Implementado significa que existe código, no una certific
 | RF-05 | Instructores e intérpretes | Asignación de nombres a cohortes; catálogo relacional de personal pendiente. |
 | RF-06 | Matrícula | Cupo y tarifa preferencial comprobados en SQL; comprobante específico pendiente. |
 | RF-07 | Asistencias y evaluaciones | Tablas y formularios. Cálculo para certificados. |
-| RF-08 | Certificado PDF, QR, hash | RPC emitir_certificado, PDF y verificador por hash; hash válido/inválido probado en SQL. Descarga PDF probada localmente. Escaneo físico pendiente. Criterios provisionales 80% asistencia y 70/100 aprobación. |
+| RF-08 | Certificado PDF, QR, hash | RPC emitir_certificado, PDF y verificador por hash; hash válido/inválido probado en SQL. Descarga PDF probada localmente. Escaneo físico pendiente. Criterios vigentes 80% asistencia y 70/100 aprobación. |
 | RF-09 | Productos | Catálogo SKU, stock, mínimo y precio. |
 | RF-10 | Entradas y ajustes | Kardex ponderado comprobado en SQL. |
 | RF-11 | Alertas | Vista alertas_stock probada. |
@@ -53,4 +53,4 @@ Estado de desarrollo. Implementado significa que existe código, no una certific
 3. Cambiar la nota a 55 en la base de pruebas y solicitar corregir el nombre en un certificado de aprobación. El sistema debe conservar la matrícula y el código anteriores.
 4. Con nota 95 y el estado aprobado, repetir la solicitud. Verificar que el nuevo documento refleja los datos corregidos y que el identificador anterior ya no figura como vigente.
 5. Confirmar que caja y una persona sin sesión no puedan modificar certificados. Revisar la auditoría como administrador.
-6. Un registro marcado como DEMO carece de validez institucional. La consulta pública confirma únicamente la existencia del registro.
+6. Comprueba que los registros del archivo de capacitación no se sumen a los informes y que sus códigos sean rechazados por el verificador.
